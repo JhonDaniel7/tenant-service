@@ -1,0 +1,275 @@
+openapi: 3.0.3
+
+info:
+  title: Ecommerce bj Tenant API
+  description: >
+    Registro dei tenant (negozi) della piattaforma. Le API di gestione sono riservate al gestore
+    della piattaforma (ruolo PLATFORM_ADMIN); la risoluzione dominio -> tenant e' interna
+    (header X-Internal-Api-Key) e serve agli altri microservizi.
+  version: 1.0.0
+
+servers:
+  - url: /
+
+tags:
+  - name: Tenants
+    description: Gestione dei tenant e dei loro domini (PLATFORM_ADMIN)
+  - name: Internal
+    description: API service-to-service (X-Internal-Api-Key)
+
+paths:
+  /api/v1/tenants:
+    get:
+      tags: [Tenants]
+      summary: Elenca i tenant
+      operationId: listTenants
+      responses:
+        '200':
+          description: Tutti i tenant, ordinati per data di creazione.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TenantResponse'
+    post:
+      tags: [Tenants]
+      summary: Crea un tenant
+      description: Crea un tenant ACTIVE, con i domini indicati (il primo e' il primario se nessuno e' marcato).
+      operationId: createTenant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTenantRequest'
+      responses:
+        '201':
+          description: Tenant creato.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantResponse'
+        '400':
+          description: Dati non validi (slug, dominio).
+        '409':
+          description: Slug o dominio gia' in uso.
+
+  /api/v1/tenants/{tenantId}:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+    get:
+      tags: [Tenants]
+      summary: Dettaglio di un tenant
+      operationId: getTenant
+      responses:
+        '200':
+          description: Il tenant.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantResponse'
+        '404':
+          description: Tenant inesistente.
+    patch:
+      tags: [Tenants]
+      summary: Modifica nome o stato di un tenant
+      description: Solo i campi presenti vengono modificati. Lo slug e' immutabile.
+      operationId: updateTenant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTenantRequest'
+      responses:
+        '200':
+          description: Tenant aggiornato.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantResponse'
+        '404':
+          description: Tenant inesistente.
+
+  /api/v1/tenants/{tenantId}/domains:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+    post:
+      tags: [Tenants]
+      summary: Aggiunge un dominio al tenant
+      operationId: addTenantDomain
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TenantDomainRequest'
+      responses:
+        '201':
+          description: Tenant aggiornato con il nuovo dominio.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantResponse'
+        '400':
+          description: Dominio non valido.
+        '404':
+          description: Tenant inesistente.
+        '409':
+          description: Dominio gia' in uso.
+
+  /api/v1/tenants/{tenantId}/domains/{domainId}:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - name: domainId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags: [Tenants]
+      summary: Rimuove un dominio dal tenant
+      description: >
+        Se era il dominio primario, il dominio piu' vecchio rimasto diventa primario.
+        Un tenant senza domini resta valido ma non e' raggiungibile da nessun host.
+      operationId: removeTenantDomain
+      responses:
+        '204':
+          description: Dominio rimosso.
+        '404':
+          description: Tenant o dominio inesistente.
+
+  /api/v1/internal/tenants/resolve:
+    get:
+      tags: [Internal]
+      summary: Risolve un host nel suo tenant
+      description: >
+        Usata dagli altri microservizi per sapere a quale tenant appartiene una richiesta.
+        L'host viene normalizzato (minuscolo, senza porta, senza punto finale). Restituisce anche
+        i tenant SUSPENDED: decide il chiamante come trattarli.
+      operationId: resolveTenant
+      parameters:
+        - name: host
+          in: query
+          required: true
+          schema:
+            type: string
+            maxLength: 260
+      responses:
+        '200':
+          description: Il tenant dell'host.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResolvedTenant'
+        '404':
+          description: Nessun tenant per questo host.
+
+components:
+  parameters:
+    TenantId:
+      name: tenantId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    TenantStatus:
+      type: string
+      enum: [ACTIVE, SUSPENDED]
+
+    CreateTenantRequest:
+      type: object
+      required: [slug, name]
+      properties:
+        slug:
+          type: string
+          description: Identificativo leggibile e immutabile (minuscole, cifre, trattini).
+          minLength: 3
+          maxLength: 50
+          example: bea-jaimes
+        name:
+          type: string
+          minLength: 1
+          maxLength: 150
+          example: Bea Jaimes
+        domains:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/TenantDomainRequest'
+
+    UpdateTenantRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 150
+        status:
+          $ref: '#/components/schemas/TenantStatus'
+
+    TenantDomainRequest:
+      type: object
+      required: [domain]
+      properties:
+        domain:
+          type: string
+          minLength: 1
+          maxLength: 253
+          example: www.beajaimes.com
+        primary:
+          type: boolean
+          default: false
+
+    TenantDomainResponse:
+      type: object
+      required: [id, domain, primary]
+      properties:
+        id:
+          type: string
+          format: uuid
+        domain:
+          type: string
+        primary:
+          type: boolean
+
+    TenantResponse:
+      type: object
+      required: [id, slug, name, status, domains, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        name:
+          type: string
+        status:
+          $ref: '#/components/schemas/TenantStatus'
+        domains:
+          type: array
+          items:
+            $ref: '#/components/schemas/TenantDomainResponse'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    ResolvedTenant:
+      type: object
+      required: [tenantId, slug, status]
+      properties:
+        tenantId:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        status:
+          $ref: '#/components/schemas/TenantStatus'

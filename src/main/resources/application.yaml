@@ -1,0 +1,36 @@
+spring:
+  application:
+    name: tenant-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5437/ecommerce_bj_tenants}
+    driver-class-name: org.postgresql.Driver
+    username: ${DB_USERNAME:tenant_user}
+    password: ${DB_PASSWORD:tenant}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        default_schema: tenant_service
+  liquibase:
+    change-log: classpath:liquibase/changelog-master.yaml
+    user: ${LIQUIBASE_USER:admin}
+    password: ${LIQUIBASE_PASSWORD:admin}
+    # "dev" aggiunge il dominio localhost al tenant Bea Jaimes. In produzione: LIQUIBASE_CONTEXTS=prod
+    contexts: ${LIQUIBASE_CONTEXTS:dev}
+
+server:
+  port: ${SERVER_PORT:8084}
+
+security:
+  jwt:
+    # NESSUN default: stesso valore (Base64) di employee / product / orders / payment.
+    # Senza JWT_SECRET_KEY il servizio non parte, di proposito.
+    secret-key: ${JWT_SECRET_KEY}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:4200}
+  internal:
+    # NESSUN default: chiave service-to-service (header X-Internal-Api-Key), la stessa degli altri servizi.
+    # Senza, /api/v1/internal/** risponde sempre 401.
+    api-key: ${INTERNAL_API_KEY:}
